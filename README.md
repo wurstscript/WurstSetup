@@ -68,6 +68,24 @@ The command exits with code `0` when compilation succeeds and `1` on compilation
 > grill typecheck
 ```
 
+Typechecks reuse a compiler JVM by default. To check once in a fresh process or to release
+the current project's worker, use the following commands.
+
+```cmd
+> grill typecheck --no-daemon
+> grill typecheck --stop-daemon
+```
+
+The first request starts a compiler JVM for this project. Later requests reuse the JVM,
+read the sources from disk and rerun compile-time functions. Changes to the compiler, bundled
+runtime release, process environment or compiler arguments start a new worker. Each project
+can keep a JVM running for up to ten minutes after the last request. Use `--stop-daemon`
+before replacing a compiler or runtime that is in use, especially on Windows.
+
+Older compilers use the ordinary one-shot path. If a worker disconnects after a request
+is submitted, Grill reports failure and leaves the decision to retry to you because
+compile-time functions may already have run. The daemon is independent of VS Code.
+
 ### Checking dependency updates
 
 Use `outdated` to check whether any dependency is not on the latest commit of its configured branch
