@@ -62,12 +62,18 @@ internal class TypecheckDaemon(project: Path, private val builder: ProcessBuilde
     }
 
     private fun sendStop(worker: Worker) {
-        try {
+        val failure = try {
             connect(worker).use { it.getOutputStream().write(0) }
+            null
         } catch (e: IOException) {
-            if (worker.process.isAlive) throw e
+            // A worker exiting after a crash or idle timeout closes its listener first.
+            e
         }
-        worker.process.onExit().get(10, TimeUnit.SECONDS)
+        try {
+            worker.process.onExit().get(10, TimeUnit.SECONDS)
+        } catch (timeout: java.util.concurrent.TimeoutException) {
+            throw IOException("Typecheck worker did not exit within 10 seconds", failure ?: timeout)
+        }
     }
 
     private fun connect(worker: Worker): Socket {

@@ -24,7 +24,7 @@ public class TypecheckDaemon {
                     if (!in.readUTF().equals(token)) throw new AssertionError();
                     out.writeInt(1);
                     if (in.read() != 1) return;
-                    if (args[0].equals("crash")) return;
+                    if (args[0].equals("crash")) break;
                     String text = args[0] + ":" + ++runs + " ü\r\n" + Files.readString(Path.of("source"));
                     for (byte b : text.getBytes(StandardCharsets.UTF_8)) {
                         out.writeInt(1);
@@ -34,5 +34,7 @@ public class TypecheckDaemon {
                 }
             }
         }
+        // A retiring VM can close its listener before the OS reports that it has exited.
+        Thread.sleep(500);
     }
 }
