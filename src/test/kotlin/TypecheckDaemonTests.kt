@@ -15,7 +15,8 @@ class TypecheckDaemonTests {
         val jar = Files.createDirectories(install.resolve("wurst-compiler")).resolve("wurstscript.jar")
         val previous = System.getProperty("wurst.install.dir")
         System.setProperty("wurst.install.dir", install.toString())
-        val daemon = TypecheckDaemon(project.resolve("."))
+        val builder = ProcessBuilder()
+        val daemon = TypecheckDaemon(project.resolve("."), builder)
         try {
             val java = Path.of(System.getProperty("java.home"), "bin",
                 if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java")
@@ -28,12 +29,17 @@ class TypecheckDaemonTests {
                 javaClass.getResourceAsStream("/$entry")!!.use { it.copyTo(output) }
             }
             Files.writeString(project.resolve("source"), "before")
+            builder.environment()["CODEX_TOOL_CALL_ID"] = "first"
             assertEquals(run("jass")!!.output, listOf("jass:1 ü", "before"))
+            assertFalse(builder.environment().containsKey("CODEX_TOOL_CALL_ID"))
+            builder.environment()["CODEX_TOOL_CALL_ID"] = "second"
             Files.writeString(project.resolve("source"), "after")
             val second = run("jass")!!
             assertEquals(second.exitCode, 1)
             assertEquals(second.output, listOf("jass:2 ü", "after"))
             assertEquals(run("jass")!!.exitCode, 0)
+            builder.environment()["WURST_DEBUG_LUA_LOCALS"] = "changed"
+            assertEquals(run("jass")!!.output.first(), "jass:1 ü")
             assertEquals(run("lua")!!.output.first(), "lua:1 ü")
             TypecheckDaemon(project).stop()
             assertEquals(run("lua")!!.output.first(), "lua:1 ü")

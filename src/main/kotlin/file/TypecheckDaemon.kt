@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 import java.util.jar.JarFile
 
 /** The lock covers the whole request. Two Grill invocations must never write the same output concurrently. */
-internal class TypecheckDaemon(project: Path) {
+internal class TypecheckDaemon(project: Path, private val builder: ProcessBuilder = ProcessBuilder()) {
     private val dir = InstallationManager.installDir.resolve("typecheck-daemons")
     private val key = digest(listOf(project.toRealPath().toString()))
     private val state = dir.resolve("$key.worker")
@@ -102,6 +102,9 @@ internal class TypecheckDaemon(project: Path) {
                 // the worker's idle collection. Limit unused heap without capping active builds.
                 val command = args.take(launch) + listOf("-XX:MaxHeapFreeRatio=80", "-cp", jar.toString(),
                     "de.peeeq.wurstio.TypecheckDaemon") + args.drop(launch + 2)
+                // This tracing ID belongs to one agent invocation. Inheriting it would both
+                // retain a stale ID and make the worker unusable for the next invocation.
+                builder.environment().remove("CODEX_TOOL_CALL_ID")
                 val id = identity(command, jar, cwd)
                 val old = current()
                 val worker = if (old?.id == id) old else {
@@ -129,7 +132,7 @@ internal class TypecheckDaemon(project: Path) {
 
     private fun start(command: List<String>, cwd: Path, id: String): Worker {
         val token = UUID.randomUUID().toString()
-        val process = ProcessBuilder(command).directory(cwd.toFile())
+        val process = builder.command(command).directory(cwd.toFile())
             .redirectError(dir.resolve("$key.log").toFile()).start()
         try {
             DataOutputStream(process.outputStream).use { it.writeUTF(token) }
@@ -153,7 +156,7 @@ internal class TypecheckDaemon(project: Path) {
         // A child inherits the environment at launch. Keep only a digest in the registry.
         return digest(command + cwd.toRealPath().toString() + HexFormat.of().formatHex(sha.digest()) +
             (if (Files.exists(release)) Files.readString(release) else "") +
-            System.getenv().toSortedMap().map { "${it.key}=${it.value}" })
+            builder.environment().toSortedMap().map { "${it.key}=${it.value}" })
     }
 
     private fun digest(parts: List<String>): String {
