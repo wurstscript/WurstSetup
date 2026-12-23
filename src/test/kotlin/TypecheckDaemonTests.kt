@@ -49,8 +49,9 @@ class TypecheckDaemonTests {
     }
 
     @Test
-    fun daemonIsOptIn() {
-        assertFalse(SetupMain().apply { parseArgs(listOf("typecheck")) }.daemon)
+    fun typecheckUsesDaemonUnlessDisabled() {
+        assertTrue(SetupMain().apply { parseArgs(listOf("typecheck")) }.daemon)
+        assertFalse(SetupMain().apply { parseArgs(listOf("typecheck", "--no-daemon")) }.daemon)
         assertTrue(SetupMain().apply { parseArgs(listOf("typecheck", "--daemon", "--quiet")) }.daemon)
         assertTrue(SetupMain().apply { parseArgs(listOf("typecheck", "--stop-daemon")) }.stopDaemon)
     }

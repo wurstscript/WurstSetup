@@ -35,6 +35,11 @@ enum class GlobalOptions(val optionName: String = "", val argCount: Int = 0) {
             setupMain.noPJass = true
         }
     },
+    NO_DAEMON("--no-daemon") {
+        override fun runOption(setupMain: SetupMain, args: List<String>) {
+            setupMain.daemon = false
+        }
+    },
     DAEMON("--daemon") {
         override fun runOption(setupMain: SetupMain, args: List<String>) {
             setupMain.daemon = true

@@ -14,7 +14,7 @@ class SetupMain {
 	var commandArg = ""
 
     var measure = false
-    var daemon = false
+    var daemon = true
     var stopDaemon = false
 
     var devBuild = false

@@ -68,10 +68,11 @@ The command exits with code `0` when compilation succeeds and `1` on compilation
 > grill typecheck
 ```
 
-For repeated checks from a terminal or coding agent, opt in on each invocation.
+Typechecks reuse a compiler JVM by default. To check once in a fresh process or to release
+the current project's worker, use the following commands.
 
 ```cmd
-> grill typecheck --daemon
+> grill typecheck --no-daemon
 > grill typecheck --stop-daemon
 ```
 

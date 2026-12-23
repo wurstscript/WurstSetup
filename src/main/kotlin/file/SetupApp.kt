@@ -169,8 +169,8 @@ object SetupApp {
                     |  remove  [dep|wurstscript]        Remove a dependency or uninstall WurstScript
                     |  generate <name>                  Generate a new Wurst project in a subfolder
                     |  test [filter]                    Run unit tests, optionally filtered by package/function name
-                    |  typecheck                        Typecheck the project without building a map
-                    |  typecheck --daemon               Reuse a compiler JVM for this project (10 min idle timeout)
+                    |  typecheck                        Check the project using a reusable compiler JVM
+                    |  typecheck --no-daemon            Check once in a fresh compiler JVM
                     |  typecheck --stop-daemon          Stop this project's compiler JVM
                     |  outdated                         Check whether project dependencies are up to date
                     |  patch [align]                    Compare project/client patches; align config and stdlib on request
