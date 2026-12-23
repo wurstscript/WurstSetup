@@ -29,12 +29,12 @@ import java.util.concurrent.TimeUnit
 import javax.swing.JOptionPane
 
 
+internal data class WurstProcessResult(val exitCode: Int, val output: List<String>)
+
 object SetupApp {
 	val DEFAULT_DIR: Path = Paths.get(".")
     private val log = KotlinLogging.logger {}
     lateinit var setup: SetupMain
-
-    private data class WurstProcessResult(val exitCode: Int, val output: List<String>)
 
     internal data class WurstTestSummary(val passed: Int, val total: Int) {
         val condensed: String
@@ -115,6 +115,12 @@ object SetupApp {
     }
 
 	    private fun handleCMD() {
+            if (setup.command == CLICommand.TYPECHECK && setup.stopDaemon) {
+                TypecheckDaemon(setup.projectRoot).stop()
+                pass("Typecheck daemon stopped.")
+                ExitHandler.exit(0)
+                return
+            }
 	        // Cold-start lever: only spend network round-trips and a compiler subprocess on commands
 	        // that actually consult the installation. help/generate avoid installation checks and stay fast.
 	        when {
@@ -164,6 +170,8 @@ object SetupApp {
                     |  generate <name>                  Generate a new Wurst project in a subfolder
                     |  test [filter]                    Run unit tests, optionally filtered by package/function name
                     |  typecheck                        Typecheck the project without building a map
+                    |  typecheck --daemon               Reuse a compiler JVM for this project (10 min idle timeout)
+                    |  typecheck --stop-daemon          Stop this project's compiler JVM
                     |  outdated                         Check whether project dependencies are up to date
                     |  patch [align]                    Compare project/client patches; align config and stdlib on request
                     |  build <mapfile|map-folder>        Build the project using the given map archive or folder
@@ -1444,7 +1452,10 @@ object SetupApp {
             args.add("-measure")
         }
 
-        val result = startWurstProcess(args)
+        val result = if (setup.daemon) {
+            TypecheckDaemon(setup.projectRoot).run(args, compilerOutputDir(), ::showCompilerLine)
+                ?: startWurstProcess(args)
+        } else startWurstProcess(args)
         when (result.exitCode) {
             0 -> { pass("✅ Typecheck succeeded."); ExitHandler.exit(0) }
             else -> {
@@ -1473,6 +1484,12 @@ object SetupApp {
         return result
     }
 
+    private fun showCompilerLine(line: String) {
+        if (!setup.quiet && (setup.debug || !isNoisyCompilerVersionLine(line))) {
+            println(line)
+        }
+    }
+
     private fun runWurstProcess(args: ArrayList<String>, compactFallback: Boolean): WurstProcessResult {
         var process: Process? = null
         return try {
@@ -1486,12 +1503,7 @@ object SetupApp {
             val output = ArrayList<String>()
             startedProcess.inputStream.bufferedReader().forEachLine { line ->
                 output.add(line)
-                if (!setup.debug && isNoisyCompilerVersionLine(line)) {
-                    return@forEachLine
-                }
-                if (!setup.quiet) {
-                    println(line)
-                }
+                showCompilerLine(line)
             }
             val exitCode = startedProcess.waitFor()
             WurstProcessResult(exitCode, output)
