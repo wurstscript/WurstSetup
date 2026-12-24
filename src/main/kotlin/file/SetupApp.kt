@@ -795,7 +795,9 @@ object SetupApp {
         // and those oldest patches need the further-reduced pre1.24 stdlib (no APIs added in 1.24+).
         return when {
             CoreJassProvider.isPre124(wc3Patch) -> "https://github.com/wurstscript/wurstStdlib2:pre1.24"
-            CoreJassProvider.isPre129Patch(wc3Patch) -> "https://github.com/wurstscript/wurstStdlib2:pre1.29"
+            // Classic 1.29–1.31 lacks Reforged natives used by the v2.0 library.
+            CoreJassProvider.isPre129Patch(wc3Patch) || CoreJassProvider.isClassicPatch(wc3Patch) ->
+                "https://github.com/wurstscript/wurstStdlib2:pre1.29"
             CoreJassProvider.isV3OrLaterPatch(wc3Patch) -> "https://github.com/wurstscript/wurstStdlib2"
             else -> "https://github.com/wurstscript/wurstStdlib2:v2.0"
         }

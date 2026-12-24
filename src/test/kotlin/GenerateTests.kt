@@ -158,7 +158,7 @@ class GenerateTests {
             val minor = Regex("""v1\.(\d+)""").find(patch)?.groupValues?.get(1)?.toIntOrNull()
             val expected = when {
                 minor != null && minor < 24 -> pre124Stdlib
-                minor != null && minor < 29 -> legacyStdlib
+                minor != null && minor < 32 -> legacyStdlib
                 CoreJassProvider.isV3OrLaterPatch(patch) -> currentStdlib
                 else -> preV3Stdlib
             }
@@ -168,7 +168,10 @@ class GenerateTests {
         Assert.assertEquals(SetupApp.stdlibDependencyForPatch("v1.23a"), pre124Stdlib)
         Assert.assertEquals(SetupApp.stdlibDependencyForPatch("TFT-v1.27b-ru"), legacyStdlib)
         Assert.assertEquals(SetupApp.stdlibDependencyForPatch("pre1.29"), legacyStdlib)
-        Assert.assertEquals(SetupApp.stdlibDependencyForPatch("v1.29"), preV3Stdlib)
+        Assert.assertEquals(SetupApp.stdlibDependencyForPatch("v1.29"), legacyStdlib)
+        Assert.assertEquals(SetupApp.stdlibDependencyForPatch("TFT-v1.30.4.11274"), legacyStdlib)
+        Assert.assertEquals(SetupApp.stdlibDependencyForPatch("v1.31"), legacyStdlib)
+        Assert.assertEquals(SetupApp.stdlibDependencyForPatch("v1.32"), preV3Stdlib)
         Assert.assertEquals(
             SetupApp.stdlibDependencyForPatch("Reforged-v3.1.0.25000-w3-deadbeef"),
             currentStdlib
