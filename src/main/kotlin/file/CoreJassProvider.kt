@@ -199,6 +199,11 @@ object CoreJassProvider {
             .orElse(false)
     }
 
+    fun isClassicPatch(input: String?): Boolean =
+        Wc3PatchTarget.parse(normalizePatchInput(input))
+            .map { it.kind() == Wc3PatchTarget.Kind.CLASSIC }
+            .orElse(false)
+
     fun isReforgedPatch(input: String?): Boolean {
         val patch = normalizePatchInput(input)
         return Wc3PatchTarget.parse(patch)
