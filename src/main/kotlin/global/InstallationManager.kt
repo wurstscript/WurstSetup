@@ -1,17 +1,16 @@
 package global
 
+import file.CompilerRelease
 import file.Download
 import file.ZipArchiveExtractor
 import file.clearFolder
 import logging.KotlinLogging
-import net.ConnectionManager
-import net.NetStatus
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.util.jar.JarFile
-import java.util.regex.Pattern
 
 
 /**
@@ -40,91 +39,81 @@ object InstallationManager {
     var wurstConfig: WurstConfigData? = null
 
     var status = InstallationStatus.NOT_INSTALLED
-    var currentCompilerVersion = -1
-    var latestCompilerVersion = 0
 
-    fun verifyInstallation(probeVersion: Boolean = true): InstallationStatus {
-        log.debug("verify Install")
-        status = InstallationStatus.NOT_INSTALLED
-        currentCompilerVersion = -1
-        latestCompilerVersion = 0
-        val detectedCompilerJar = detectCompilerJar()
-        log.info("verifyInstallation: detectedCompilerJar=$detectedCompilerJar exists=${detectedCompilerJar?.let { Files.exists(it) }}")
-        if (detectedCompilerJar != null) {
-            log.info("Found installation at $detectedCompilerJar")
-            ensureCompilerAgentDocs(detectedCompilerJar)
-            status = InstallationStatus.INSTALLED_UNKNOWN
-            try {
-                if (!Files.isWritable(detectedCompilerJar)) {
-                    CLIParser.showWurstInUse()
-                } else if (probeVersion) {
-                    CLIParser.getVersionFomJar()
-                }
-            } catch (_: Error) {
-                log.warn("Custom WurstScript installation detected.")
-            }
+    fun verifyInstallation(target: CompilerRelease? = null): InstallationStatus {
+        val jar = detectCompilerJar()
+        status = if (jar == null) {
+            InstallationStatus.NOT_INSTALLED
         } else {
-            log.info("WurstScript is not currently installed (no compiler jar found at $compilerJar or $legacyCompilerJar).")
-        }
-        if (probeVersion && ConnectionManager.netStatus == NetStatus.ONLINE) {
-				log.debug("Client online, check for update")
-            latestCompilerVersion = ConnectionManager.getLatestCompilerBuild()
-				log.debug("latest compiler: $latestCompilerVersion")
-            if (currentCompilerVersion >= 0 && latestCompilerVersion > 0 && currentCompilerVersion >= latestCompilerVersion) {
-                status = InstallationStatus.INSTALLED_UPTODATE
+            ensureCompilerAgentDocs(jar)
+            when {
+                target == null -> InstallationStatus.INSTALLED_UNKNOWN
+                target.isCurrent(compilerVersion(Paths.get(bundledJavaCommand()), jar)) -> InstallationStatus.INSTALLED_UPTODATE
+                else -> InstallationStatus.INSTALLED_OUTDATED
             }
-        } else {
-            log.debug("Client offline, check for update")
         }
         return status
     }
 
-
-    fun handleUpdate(): Boolean {
-        val isFreshInstall = status == InstallationStatus.NOT_INSTALLED
-        try {
-            log.debug(if (isFreshInstall) "isInstall" else "isUpdate")
-            log.info("⏬ Downloading WurstScript..")
-
-			return downloadCompiler(isFreshInstall)
-        } catch (e: Exception) {
-            log.error("Exception: ", e)
-            Log.print("\n===ERROR COMPILER UPDATE===\n" + e.message + "\nPlease report here: github.com/wurstscript/WurstScript/issues\n")
-            return false
-        }
+    private fun compilerVersion(java: Path, jar: Path): String {
+        val process = ProcessBuilder(java.toString(), "-jar", jar.toString(), "-version")
+            .redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        val output = process.inputStream.bufferedReader().use { it.readText().trim() }
+        return if (process.waitFor() == 0) output else ""
     }
 
-	private fun downloadCompiler(isFreshInstall: Boolean): Boolean {
-		var installed = false
-		Download.downloadCompiler {
-			log.info("\t📦 Extracting..")
-			val extractionSucceeded = ZipArchiveExtractor.extractArchive(it, installDir)
-			Files.delete(it)
-			if (!extractionSucceeded) {
-				log.error("❌ Compiler archive could not be extracted.")
-			} else {
-				val compilerJar = detectCompilerJar()
-				if (compilerJar == null) {
-					log.error("❌ Compiler not found after extraction.")
-				} else {
-					ensureCompilerAgentDocs(compilerJar)
-					if (isFreshInstall) { wurstConfig = WurstConfigData() }
-					ensureGrillJarInstalled()
-					setLaunchersExecutable()
-					log.info("✔ Installed WurstScript to $installDir")
-					installed = true
-				}
-			}
-		}
-		return installed
-	}
+    fun handleUpdate(release: CompilerRelease) {
+        log.info("⏬ Downloading WurstScript ${release.version}")
+        Download.downloadCompiler(release) { archive ->
+            Files.createDirectories(installDir)
+            val stage = Files.createTempDirectory(installDir, ".compiler-")
+            try {
+                if (!ZipArchiveExtractor.extractArchive(archive, stage, skipLockedFiles = false)) {
+                    throw IOException("Could not extract WurstScript ${release.version}")
+                }
+                installPackage(stage, release)
+            } finally {
+                clearFolder(stage)
+                Files.deleteIfExists(stage)
+            }
+        }
+        ensureCompilerAgentDocs(compilerJar)
+        ensureGrillJarInstalled()
+        if (status == InstallationStatus.NOT_INSTALLED) wurstConfig = WurstConfigData()
+        status = InstallationStatus.INSTALLED_UPTODATE
+        log.info("✔ Installed WurstScript ${release.version} to $installDir")
+    }
 
-    private fun setLaunchersExecutable() {
-        try {
-            installDir.resolve("grill").toFile().setExecutable(true)
-            installDir.resolve("wurstscript").toFile().setExecutable(true)
-            bundledJava.toFile().setExecutable(true)
-        } catch (_: Exception) {
+    private fun installPackage(stage: Path, release: CompilerRelease) {
+        val runtime = stage.resolve("wurst-runtime")
+        val java = runtime.resolve("bin").resolve(bundledJava.fileName)
+        val jar = stage.resolve("wurst-compiler").resolve(COMPILER_FILE_NAME)
+        if (!Files.isRegularFile(jar) || !Files.isRegularFile(java)) {
+            throw IOException("Incomplete WurstScript ${release.version} package")
+        }
+        // The launcher runs Grill on this JVM. Overwriting mapped modules can leave a mixed runtime.
+        val inUse = Files.exists(bundledJava) && Files.isSameFile(bundledJava,
+            Paths.get(System.getProperty("java.home"), "bin", bundledJava.fileName.toString()))
+        if (!isWindows()) {
+            makeExecutable(stage.resolve("grill"))
+            makeExecutable(stage.resolve("wurstscript"))
+            makeExecutable(java)
+            val helper = runtime.resolve("lib/jspawnhelper")
+            if (Files.exists(helper)) makeExecutable(helper)
+        }
+        if (compilerVersion(if (inUse) bundledJava else java, jar) != release.version) {
+            throw IOException("Cannot run WurstScript ${release.version}. Update the bundled Java runtime through the VS Code extension.")
+        }
+        if (inUse) log.info("Keeping the compatible Java runtime that is running Grill.")
+        val files = Files.list(stage).use { paths ->
+            paths.filter { !inUse || it != runtime }.toList()
+        }
+        installFiles(files, installDir)
+    }
+
+    private fun makeExecutable(path: Path) {
+        if (!Files.isExecutable(path) && !path.toFile().setExecutable(true)) {
+            throw IOException("Could not make $path executable")
         }
     }
 
@@ -138,20 +127,6 @@ object InstallationManager {
             Files.deleteIfExists(legacyGrillJar)
         } catch (_: Exception) {
         }
-    }
-
-	private val jenkinsVerPattern = Pattern.compile("""(?:\d\.){3}\d(?:-\w+)+-(\d+)""")
-
-    fun isJenkinsBuilt(version: String): Boolean {
-        return jenkinsVerPattern.matcher(version).matches()
-    }
-
-    fun getJenkinsBuildVer(version: String): Int {
-        val matcher = jenkinsVerPattern.matcher(version)
-        if (matcher.matches()) {
-            return matcher.group(1).toInt()
-        }
-        return 0
     }
 
 	fun handleRemove(): Boolean {

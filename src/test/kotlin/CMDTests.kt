@@ -3,8 +3,8 @@ import file.CLICommand
 import file.DependencyManager
 import file.SetupApp
 import file.SetupMain
+import file.Download
 import global.InstallationManager
-import net.ConnectionManager
 import org.eclipse.jgit.internal.storage.file.FileRepository
 import org.testng.Assert
 import org.testng.annotations.AfterClass
@@ -80,10 +80,13 @@ class CMDTests {
     @Test(priority = 1)
     fun testUnInstallCmd() {
         SetupMain.main(listOf(INSTALL, WURSTSCRIPT).toTypedArray())
-        ConnectionManager.checkConnectivity("http://google.com")
-        ConnectionManager.checkWurstBuild()
-        InstallationManager.verifyInstallation()
-        Assert.assertNotEquals(InstallationManager.status, InstallationManager.InstallationStatus.NOT_INSTALLED)
+        val versionProbe = ProcessBuilder(*InstallationManager.compilerLaunchCommand("-version")).start()
+        val installed = versionProbe.inputStream.bufferedReader().use { it.readText().trim() }
+        Assert.assertEquals(versionProbe.waitFor(), 0)
+        Assert.assertTrue(installed.matches(Regex("""\d+\.\d+\.\d+""")), "Expected a stable compiler, got $installed")
+        val latest = Download.latestCompiler()
+        Assert.assertEquals(installed, latest.version)
+        Assert.assertEquals(InstallationManager.verifyInstallation(latest), InstallationManager.InstallationStatus.INSTALLED_UPTODATE)
 
         try {
             SetupMain.main(listOf(REMOVE, WURSTSCRIPT).toTypedArray())

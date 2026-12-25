@@ -20,7 +20,7 @@ object ZipArchiveExtractor {
      * @throws Exception
      */
     @Throws(Exception::class)
-    fun extractArchive(archive: Path, destDir: Path): Boolean {
+    fun extractArchive(archive: Path, destDir: Path, skipLockedFiles: Boolean = true): Boolean {
         if (!Files.exists(destDir)) {
             Files.createDirectories(destDir)
         }
@@ -61,6 +61,10 @@ object ZipArchiveExtractor {
                     bos.close()
                     bis.close()
                 } catch (e: FileNotFoundException) {
+                    if (!skipLockedFiles) {
+                        zipFile.close()
+                        throw e
+                    }
                     log.warn("Warning: <$entryFileName> could not be extracted (might be in use)")
                     Log.print("\nWarning: <$entryFileName> could not be extracted (might be in use)!\n")
                 }
