@@ -12,7 +12,14 @@ Pro users can make use of grill from the shell:
 
 ### Update/Remove wurst installation
 
-Update or remove the global wurst installation by using the special `wurstscript` identifier.
+`grill install wurstscript` installs the latest stable compiler for your platform.
+Grill verifies the release checksum before extraction and keeps an installed
+stable version if it is already current or newer. Use `grill install` without
+arguments to update project dependencies.
+
+When Grill runs on its bundled Java runtime, it checks that the new compiler
+runs on that runtime before keeping it. To replace the runtime as well, use
+the VS Code extension.
 
 ```cmd
 > grill install wurstscript

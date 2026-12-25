@@ -13,7 +13,6 @@ import config.withWc3Patch
 import global.InstallationManager
 import global.Log
 import logging.KotlinLogging
-import net.ConnectionManager
 import org.slf4j.LoggerFactory
 import org.eclipse.jgit.api.Git
 import java.awt.GraphicsEnvironment
@@ -124,11 +123,6 @@ object SetupApp {
 	        // Cold-start lever: only spend network round-trips and a compiler subprocess on commands
 	        // that actually consult the installation. help/generate avoid installation checks and stay fast.
 	        when {
-	            setup.command == CLICommand.INSTALL && setup.commandArg.equals("wurstscript", ignoreCase = true) -> {
-	                // Needs to know whether a newer compiler is available online.
-	                ConnectionManager.checkWurstBuild()
-	                InstallationManager.verifyInstallation()
-	            }
 	            setup.command == CLICommand.TEST ||
 	                setup.command == CLICommand.TYPECHECK ||
 	                setup.command == CLICommand.BUILD ||
@@ -136,7 +130,7 @@ object SetupApp {
                     setup.command == CLICommand.RELOAD ||
                     setup.command == CLICommand.EXPORTOBJECTS -> {
 	                // Only needs to know a compiler is present; skip the version subprocess and update check.
-	                InstallationManager.verifyInstallation(probeVersion = false)
+	                InstallationManager.verifyInstallation()
 	            }
 	        }
 		handleRunArgs()
@@ -1679,32 +1673,24 @@ object SetupApp {
         return configData
 	}
 
-	private fun handleInstallWurst() {
-		log.info("🌭 Installing WurstScript...")
-		if (InstallationManager.status != InstallationManager.InstallationStatus.INSTALLED_UPTODATE) {
-			log.info("\tUpdate available!")
-			if (setup.requireConfirmation) {
-                log.info("Do you want to update your wurst installation? (y/n)")
-                val sc = Scanner(System.`in`)
-                val line = sc.nextLine()
-                if (line == "y") {
-                    if (!InstallationManager.handleUpdate()) {
-                        fail("❌ WurstScript installation failed.")
-                        detail("Try again, or rerun with --debug for more details.")
-                        ExitHandler.exit(1)
-                    }
-                }
-			} else {
-				if (!InstallationManager.handleUpdate()) {
-                    fail("❌ WurstScript installation failed.")
-                    detail("Try again, or rerun with --debug for more details.")
-                    ExitHandler.exit(1)
-                }
-			}
-		} else {
-			log.info("✅ Already up to date.")
-		}
-	}
+    private fun handleInstallWurst() {
+        try {
+            val release = Download.latestCompiler()
+            if (InstallationManager.verifyInstallation(release) == InstallationManager.InstallationStatus.INSTALLED_UPTODATE) {
+                log.info("✅ Already up to date.")
+                return
+            }
+            if (setup.requireConfirmation) {
+                log.info("Install WurstScript ${release.version}? (y/n)")
+                if (Scanner(System.`in`).nextLine() != "y") return
+            }
+            InstallationManager.handleUpdate(release)
+            return
+        } catch (e: IOException) {
+            fail("❌ WurstScript installation failed. ${e.message}")
+        }
+        ExitHandler.exit(1)
+    }
 
 	    private fun updateGrillJar() {
 	        val url = InstallationManager::class.java.protectionDomain.codeSource.location
